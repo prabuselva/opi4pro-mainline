@@ -8,7 +8,7 @@ Last updated: `2026-12-23`
 
 | Layer | Current Version / Tag | Status |
 | :--- | :--- | :--- |
-| **Linux Kernel** | `7.4.0-sun60i-net+` (`wzk4work/linux-allwinner-a733` branch `a733-7.4` @ `cf42786a1`) | Unattended cold-boot verified, 0 warnings, mainline `pinctrl-sun60i-a733` + mainline `sun6i-dma` |
+| **Linux Kernel** | `7.4.0-sun60i-net+` (`wzk4work/linux-allwinner-a733` branch `a733-7.4` @ `5bcc91fdd`) | Unattended cold-boot verified, 0 warnings, mainline `pinctrl-sun60i-a733` + mainline `sun6i-dma` |
 | **OOT Drivers** | `sunxidrm`, `vipcore`, `sunxi-ve`, 5× `snd_soc_*` (`oot-dma` retired on 7.4+) | Built with GCC 14.2.0 on Debian 13; dual-compatible with 7.3 & 7.4 |
 | **Debian OS** | `Debian 13.8 (Trixie)` + `XFCE 4.20` | Verified on eMMC & 64 GB TF card |
 | **Mesa / GPU Stack** | `Mesa 26.1.6-1~bpo13+1` (`trixie-backports`) | Open-source PowerVR BXM-4-64 Vulkan 1.2 + Zink GL/GLES verified |
