@@ -18,3 +18,14 @@ dist/
 *.orig
 *~
 .DS_Store
+
+# Machine-local config, serial logs, and release artifacts
+.env.local
+*.local.sh
+*.log
+*.img
+*.img.xz
+*.tar.gz
+tmp/
+__pycache__/
+*.pyc

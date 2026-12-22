@@ -235,6 +235,22 @@ Allwinner A733（`sun60iw2`）在 Linux 7.3 主线中尚未合入完整 SoC 支�
   3. `&sdc0` 的 `vqmmc-supply` 固定在 3.3V，需移除 `sd-uhs-sdr50/ddr50/sdr104` 避免无效的 1.8V 切换尝试。
 - **解法**：在 `sun60i-a733-orangepi-4-pro.dts` 的 `&sdc0` 中改为 `cd-gpios = <&pio PF 6 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;`、`cd-debounce-delay-ms = <200>;`、`/delete-property/ sd-uhs-*` 及 `max-frequency = <50000000>;`（`linux-allwinner-a733` commit `0d8394ca0`）。修复后 7.3.6 下 TF 卡热插拔与冷启引导均 100% 通过。
 
+### 坑 17：升级 Linux 7.4 API 变更与主线 Pinctrl / `sun6i-dma` 去 OOT 迁移
+2026-12-22 将内核从 `7.3.6` 升至 **`Linux 7.4.0-sun60i-net+`**（分支 `a733-7.4`）时，上游 `v7.4` 正式合入了首批 Allwinner A733 原生支持（`pinctrl-sun60i-a733.c`、`pinctrl-sun55i-a523-r.c` 的 `a733-r` 兼容、以及 `sun6i-dma.c` 的 `allwinner,sun60i-a733-dma` 与 `ccu_helper_wait_for_lock` 原子轮询修复），但同时也带来了一批 7.3 → 7.4 内核 API 破坏性变更：
+
+| 7.3 旧写法 | Linux 7.4 新写法 / 处理方案 | 涉及模块 |
+| :--- | :--- | :--- |
+| `drm_plane_funcs.reset` / `__drm_atomic_helper_plane_reset()` | 已彻底移除，改为 `.atomic_create_state` + `__drm_atomic_helper_plane_state_init(&state->base, plane)`（注意参数顺序反转且返回 `struct drm_plane_state *`） | `oot-drm/sunxi_drm_crtc.c` |
+| `drm_crtc_funcs.reset` / `__drm_atomic_helper_crtc_reset()` | 已彻底移除，改为 `.atomic_create_state` + `__drm_atomic_helper_crtc_state_init(&state->base, crtc)` | `oot-drm/sunxi_drm_crtc.c` |
+| `#include <drm/drm_fb_helper.h>`、`drm_fb_helper_set_suspend_unlocked()` | 头文件已移除；改为 `<drm/drm_client_event.h>` + `drm_client_dev_{suspend,resume}(dev)`，并显式补齐 `<drm/drm_client.h>` 与 `<linux/seq_file.h>` | `oot-drm` |
+| `drm_simple_encoder_init()` | 已移除，使用 `drm_encoder_init(..., &(struct drm_encoder_funcs){ .destroy = drm_encoder_cleanup }, type, NULL)` 封装 | `oot-drm/sunxi_drm_intf.h` |
+| `net_device_ops.ndo_do_ioctl` | 已移除，移除/条件编译屏蔽虚拟 NMI 接口上的哑回调 | `aic8800_fdrv/rwnx_main.c` |
+| `cfg80211_ops.{add,get,del}_key(..., bool pairwise, ...)` | 第 5 参数改为 `enum nl80211_key_type key_type`（`pairwise = (key_type == NL80211_KEYTYPE_PAIRWISE)`） | `aic8800_fdrv/rwnx_main.c` |
+| `dma_async_device_{un,}register`（在 `<linux/dmaengine.h>` 中） | 移至内核内部 `drivers/dma/dmaengine.h`；`oot-dma/Makefile` 需将 `-I$(srctree)/drivers/dma` 置于 `-I$(src)` 之前（7.4+ 推荐直接切主线 `sun6i-dma`） | `oot-dma/Makefile` |
+
+- **主线 Pinctrl 迁移要点**：上游 `pinctrl-sun60i-a733.c` 采用全新的 DT 驱动表机制 `pinctrl-sunxi-dt.c`（不再在 `.c` 中硬编码 2,800 行引脚表），每个 `&pio`/`&r_pio` 子节点必须声明 `allwinner,pinmux = <N>;`（混合复用组支持逐引脚数组，如 `<5 5 5 5 3>`）。经核对，上游 `a733_irq_bank_map`（`PB..PK = 0..9`）与 `a523_r`（`PL..PM = 0..1`）与板载硬件完全一致；切换至 `allwinner,sun60i-a733-pinctrl` / `allwinner,sun60i-a733-r-pinctrl` 并清理 4 个空引脚占位节点（`uart0_pins@0/1`、`uart5_pins@0/1`）后，直接删除 2,851 行自维护 pinctrl 代码，`drivers/pinctrl/` 与上游零差异且启动零告警。
+- **主线 `sun6i-dma` 替代 `oot-dma`**：上游 7.4 `sun6i-dma.c` 已合入 A733 的每通道中断偏移（`0x134`/`0x138`，`stride=0x40`）与 `32G` 高地址掩码。将 DTS `&dma` 改为 `compatible = "allwinner,sun60i-a733-dma";` 并移除 `extra/sunxi-dma.ko` 后，ES8389 与 HDMI 音频连续播放全部通过且不再锁死 CPU 0，`oot-dma` 正式在 7.4+ 退役。
+
 ---
 
 ## 四、后续使用与维护注意事项

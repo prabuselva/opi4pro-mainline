@@ -13,7 +13,10 @@
 #include <linux/dma-buf.h>
 #include <linux/dma-direction.h>
 #include <drm/drm.h>
+#include <linux/version.h>
+#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 4, 0)
 #include <drm/drm_fb_helper.h>
+#endif
 #include <drm/drm_gem.h>
 #include <drm/drm_prime.h>
 

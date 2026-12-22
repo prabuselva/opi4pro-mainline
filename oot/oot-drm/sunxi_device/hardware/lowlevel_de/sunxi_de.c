@@ -10,6 +10,7 @@
  * option) any later version.
  */
 #include <linux/version.h>
+#include <linux/seq_file.h>
 #include <linux/of_device.h>
 #include <linux/hrtimer.h>
 #include <linux/dma-mapping.h>

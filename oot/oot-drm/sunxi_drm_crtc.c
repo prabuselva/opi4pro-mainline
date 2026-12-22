@@ -1034,6 +1034,35 @@ static void sunxi_atomic_plane_destroy_state(struct drm_plane *plane,
 	kfree(cstate);
 }
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0)
+static struct drm_plane_state *sunxi_atomic_plane_create_state(struct drm_plane *plane)
+{
+	struct display_channel_state *state;
+	int i;
+
+	state = kzalloc(sizeof(*state), GFP_KERNEL);
+	if (!state) {
+		DRM_ERROR("%s fail, no mem\n", __FUNCTION__);
+		return ERR_PTR(-ENOMEM);
+	}
+
+	/* prepare for pqd */
+	state->frontend_blob = drm_property_create_blob(plane->dev, sizeof(struct de_frontend_data), NULL);
+
+	__drm_atomic_helper_plane_state_init(&state->base, plane);
+	for (i = 0; i < MAX_LAYER_NUM_PER_CHN - 1; i++) {
+		state->alpha[i] = DRM_BLEND_ALPHA_OPAQUE;
+		state->pixel_blend_mode[i] = DRM_MODE_BLEND_PREMULTI;
+	}
+	state->eotf = DE_EOTF_BT709;
+	state->color_space = DE_COLOR_SPACE_BT709;
+	state->color_range = DE_COLOR_RANGE_DEFAULT;
+	state->fake_layer0 = false;
+	state->layer_id = COMMIT_ALL_LAYER;
+
+	return &state->base;
+}
+#else
 static void sunxi_atomic_plane_reset(struct drm_plane *plane)
 {
 	struct display_channel_state *state;
@@ -1065,6 +1094,7 @@ static void sunxi_atomic_plane_reset(struct drm_plane *plane)
 	state->fake_layer0 = false;
 	state->layer_id = COMMIT_ALL_LAYER;
 }
+#endif
 
 static bool sunxi_plane_format_mod_supported(struct drm_plane *plane, u32 format, u64 modifier)
 {
@@ -1092,7 +1122,11 @@ static const struct drm_plane_funcs sunxi_plane_funcs = {
 	.update_plane = drm_atomic_helper_update_plane,
 	.disable_plane = drm_atomic_helper_disable_plane,
 	.destroy = drm_plane_cleanup,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0)
+	.atomic_create_state = sunxi_atomic_plane_create_state,
+#else
 	.reset = sunxi_atomic_plane_reset,
+#endif
 	.atomic_duplicate_state = sunxi_atomic_plane_duplicate_state,
 	.atomic_destroy_state = sunxi_atomic_plane_destroy_state,
 	.atomic_set_property = sunxi_atomic_plane_set_property,
@@ -1800,6 +1834,35 @@ static void sunxi_crtc_destroy_state(struct drm_crtc *crtc,
 	kfree(state);
 }
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0)
+static struct drm_crtc_state *sunxi_crtc_create_state(struct drm_crtc *crtc)
+{
+	struct sunxi_crtc_state *state = kzalloc(sizeof(*state), GFP_KERNEL);
+	struct sunxi_drm_crtc *scrtc = to_sunxi_crtc(crtc);
+
+	if (!state)
+		return ERR_PTR(-ENOMEM);
+
+	state->px_fmt_space = DE_FORMAT_SPACE_RGB;
+	state->yuv_sampling = DE_YUV444;
+	state->eotf = DE_EOTF_BT709;
+	state->color_space = DE_COLOR_SPACE_BT709;
+	state->color_range = DE_COLOR_RANGE_0_255;
+	state->data_bits = DE_DATA_8BITS;
+	state->clk_freq = scrtc->clk_freq;
+	state->excfg.brightness = 50;
+	state->excfg.contrast = 50;
+	state->excfg.saturation = 50;
+	state->excfg.hue = scrtc->hue_default_value;
+
+	/* prepare for pqd */
+	state->backend_blob = drm_property_create_blob(crtc->dev, sizeof(struct de_backend_data), NULL);
+
+	__drm_atomic_helper_crtc_state_init(&state->base, crtc);
+
+	return &state->base;
+}
+#else
 static void sunxi_crtc_reset(struct drm_crtc *crtc)
 {
 	struct sunxi_crtc_state *state = kzalloc(sizeof(*state), GFP_KERNEL);
@@ -1824,6 +1887,7 @@ static void sunxi_crtc_reset(struct drm_crtc *crtc)
 
 	__drm_atomic_helper_crtc_reset(crtc, &state->base);
 }
+#endif
 
 u64 sunxi_get_fpsraw_and_vblankcnt(struct drm_crtc *crtc)
 {
@@ -2305,7 +2369,11 @@ static const struct drm_crtc_funcs sunxi_crtc_funcs = {
 	.set_config = drm_atomic_helper_set_config,
 	.page_flip = drm_atomic_helper_page_flip,
 	.destroy = drm_crtc_cleanup,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0)
+	.atomic_create_state = sunxi_crtc_create_state,
+#else
 	.reset = sunxi_crtc_reset,
+#endif
 	.atomic_print_state = sunxi_crtc_atomic_print_state,
 	.atomic_duplicate_state = sunxi_crtc_duplicate_state,
 	.atomic_destroy_state = sunxi_crtc_destroy_state,

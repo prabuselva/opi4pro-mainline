@@ -1,22 +1,22 @@
-# Orange Pi 4 Pro (Allwinner A733 / `sun60iw2`) — Mainline Linux 7.3 Port
+# Orange Pi 4 Pro (Allwinner A733 / `sun60iw2`) — Mainline Linux 7.4 Port
 
 **English** | [简体中文](README_zh.md)
 
-[![Kernel](https://img.shields.io/badge/Linux-7.3.6--sun60i--net%2B-blue)](https://github.com/wzk4work/linux-allwinner-a733)
+[![Kernel](https://img.shields.io/badge/Linux-7.4.0--sun60i--net%2B-blue)](https://github.com/wzk4work/linux-allwinner-a733)
 [![Board](https://img.shields.io/badge/Board-Orange%20Pi%204%20Pro%20(A733)-orange)](https://github.com/wzk4work/orangepi4pro-mainline)
 [![License](https://img.shields.io/badge/License-GPL--2.0--only-green)](LICENSE)
 
-Mainline-first **Linux 7.3.6** kernel bring-up kit for **Orange Pi 4 Pro** (**Allwinner A733 / `sun60iw2`**, 6× Cortex-A55 + 2× Cortex-A76, 8 GiB LPDDR5, eMMC, 26 MHz crystal, AXP8191 PMIC), matching vendor BSP `6.6.98` peripheral coverage with **zero kernel `WARNING`/`BUG`/`Oops`** from cold boot through NPU inference, audio playback/capture, and desktop session startup.
+Mainline-first **Linux 7.4** kernel bring-up kit for **Orange Pi 4 Pro** (**Allwinner A733 / `sun60iw2`**, 6× Cortex-A55 + 2× Cortex-A76, 8 GiB LPDDR5, eMMC, 26 MHz crystal, AXP8191 PMIC), matching vendor BSP `6.6.98` peripheral coverage with **zero kernel `WARNING`/`BUG`/`Oops`** from cold boot through NPU inference, audio playback/capture, and desktop session startup — now leveraging upstream Linux 7.4's **mainline `pinctrl-sun60i-a733`** and **mainline `sun6i-dma`** (`oot-dma` retired!).
 
-> **Companion Kernel Repository**: [`wzk4work/linux-allwinner-a733`](https://github.com/wzk4work/linux-allwinner-a733) (branch `a733-7.3`, forked directly from upstream `gregkh/linux` at tag `v7.3.6` so future `7.4` / `7.5` upgrades can `git rebase` cleanly).
+> **Companion Kernel Repository**: [`wzk4work/linux-allwinner-a733`](https://github.com/wzk4work/linux-allwinner-a733) (branch `a733-7.4`, rebased cleanly onto upstream `v7.4` with zero diff in `drivers/pinctrl/` and `drivers/dma/`; `a733-7.3` remains archived for `7.3.x`).
 
 ---
 
 ## Architecture & Repository Layout
 
 This project uses a **mainline-first + minimal out-of-tree (OOT)** architecture:
-- **In-tree (`linux-allwinner-a733`)**: Complete `sun60iw2` CCU / R-CCU / RTC-CCU, mainline `sun55i-pck-600` power domains, Pinctrl, AXP8191 PMIC, GMAC210 + YT8531 Ethernet, USB 2.0/3.1 + Cadence Combophy, PCIe RC, 5-zone thermal, big.LITTLE CPUFreq, mainline **PowerVR GPU** (`drivers/gpu/drm/imagination` with BVNC `36.56.104.183`), AIC8800 Wi-Fi 6 / BT LPM, and `CONFIG_DRM_ETNAVIV=m`.
-- **Out-of-tree (`oot/` in this repo)**: Vendor-specific Allwinner / VeriSilicon IP modules ported to Linux 7.3 APIs (`sunxidrm`, `vipcore`, `sunxi-ve`, `sunxi-dma`, `snd_soc_sunxi_*`, `snd_soc_es8323`).
+- **In-tree (`linux-allwinner-a733`)**: Complete `sun60iw2` CCU / R-CCU / RTC-CCU, mainline `sun55i-pck-600` power domains, **mainline `pinctrl-sun60i-a733` + `pinctrl-sun55i-a523-r`**, **mainline `sun6i-dma` (A733)**, AXP8191 PMIC, GMAC210 + YT8531 Ethernet, USB 2.0/3.1 + Cadence Combophy, PCIe RC, 5-zone thermal, big.LITTLE CPUFreq, mainline **PowerVR GPU** (`drivers/gpu/drm/imagination` with BVNC `36.56.104.183`), AIC8800 Wi-Fi 6 / BT LPM, and `CONFIG_DRM_ETNAVIV=m`.
+- **Out-of-tree (`oot/` in this repo)**: Vendor-specific Allwinner / VeriSilicon IP modules ported to Linux 7.4 APIs (dual-compatible with 7.3): `sunxidrm`, `vipcore`, `sunxi-ve`, `snd_soc_sunxi_*`, `snd_soc_es8323` (`oot-dma` is only needed on `7.3.x`, automatically skipped on `7.4+`).
 
 ```text
 orangepi4pro-mainline/
@@ -41,26 +41,27 @@ orangepi4pro-mainline/
 
 ---
 
-## Hardware Support Matrix (Cold-Boot Verified on `7.3.6-sun60i-net+`)
+## Hardware Support Matrix (Cold-Boot Verified on `7.4.0-sun60i-net+`)
 
 | Subsystem | Driver Strategy | Auto-load | Verified Result |
 | :--- | :--- | :---: | :--- |
 | **CPU / SMP / CPUFreq** | Mainline `cpufreq-dt` + `sun60iw2` CCU | Yes | 8 cores online; A55 up to `1794 MHz`, A76 up to `2002 MHz` |
-| **Memory / eMMC / TF Card / ZRAM** | Mainline `sunxi-mmc` + `zram` | Yes | 7.7 GiB usable RAM (256 MiB CMA), 468 GiB eMMC HS400, TF card (`sdc0`) hot-plug & SDXC cold boot verified (`0d8394ca0`) |
-| **Clocks / Power Domains / WDT** | `ccu-sun60iw2{,-r,-rtc}`, mainline `sun55i-pck-600` (11 PDs), `sunxi-wdt` | Yes | Zero atomic-sleep warnings (`ccu_helper_wait_for_lock` atomic poll fix), 16 s WDT |
+| **Pinctrl / GPIO / IRQ** | **Mainline `pinctrl-sun60i-a733` + `pinctrl-sun55i-a523-r`** (DT `allwinner,pinmux`) | Yes | 0 custom pinctrl drivers; all 165 pin groups & IRQ banks (`PB..PK`, `PL..PM`) verified |
+| **Memory / eMMC / TF Card / ZRAM** | Mainline `sunxi-mmc` + `zram` | Yes | 7.7 GiB usable RAM (256 MiB CMA), 468 GiB eMMC HS400, TF card (`sdc0`) hot-plug & SDXC cold boot verified |
+| **Clocks / Power Domains / WDT** | `ccu-sun60iw2{,-r,-rtc}`, mainline `sun55i-pck-600` (11 PDs), `sunxi-wdt` | Yes | Upstream 7.4 `ccu_helper_wait_for_lock` atomic poll, 0 warnings, 16 s WDT |
 | **PMIC / Thermal / SID / RTC** | `axp8191` (39 rails), `sun8i-thermal` (5 zones), `sunxi-sid`, `rtc-hym8563` | Yes | Calibrated `cpub/cpul/gpu/npu/ddr` sensors; `/dev/rtc0` working |
 | **Gigabit Ethernet (`end0`)** | Mainline `dwmac-sun55i` (GMAC210 glue) + `motorcomm` YT8531 | Yes | `1000Mbps/Full` (`rgmii-rxid`, 125 MHz clk-out) |
 | **USB 3.1 / 2.0 / 1.1** | `xhci-hcd`, `ehci`/`ohci`, Cadence Combophy, `onboard_usb_dev` | Yes | Bus 01–06 including 10 Gbps USB 3.1 root hub & onboard 4-port Hub |
-| **PCIe RC** | Ported to Linux 7.3 `msi_create_parent_irq_domain` | Yes | Root bridge `1f6d:abcd (rev 01)` enumerated |
-| **Wi-Fi 6 (`wlan0`)** | In-tree `aic8800_bsp` + `aic8800_fdrv` (SDIO 208 MHz) | Yes | 5 GHz Wi-Fi 6 auto-connect, 0% packet loss |
+| **PCIe RC** | Mainline `msi_create_parent_irq_domain` | Yes | Root bridge `1f6d:abcd (rev 01)` enumerated |
+| **Wi-Fi 6 (`wlan0`)** | In-tree `aic8800_bsp` + `aic8800_fdrv` (adapted to 7.4 `cfg80211` `nl80211_key_type`) | Yes | 5 GHz Wi-Fi 6 80 MHz HE auto-connect, 0% packet loss |
 | **Bluetooth 5.4 (`hci0`)** | `aic8800_btlpm` (`gpiod`) + `uart1` (1.5 Mbps) + 1.8 V `BLDO5/CLDO1` | Yes | Auto-attached `hci0 UP RUNNING` (HCI/LMP `0xd`), BLE scan OK |
-| **PowerVR BXM-4-64 GPU** | Mainline `drivers/gpu/drm/imagination` (`powervr.ko`) + upstream firmware + Mesa `26.1.6` | Yes | `/dev/dri/card0` + `renderD128`; `BVNC=36.56.104.183`; **Vulkan 1.2.354 & Zink OpenGL/GLES verified on Debian 13 (`trixie-backports` Mesa `26.1.6`)** |
-| **HDMI 2.0 + Desktop** | `sunxidrm.ko` + `10-sunxi-drm.conf` | Yes | `/dev/dri/card1` (`HDMI-A-1` + `Writeback-1`), `lightdm` + `Xorg :0` + `xfce4-session` auto-start |
-| **Dual Audio + DMA v106** | `sunxi-dma.ko` + `snd_soc_es8323` (ES8389@`0x10`) + `snd_soc_sunxi_*` | Yes | `card 0: sndi2s4` + `card 1: allwinner-hdmi`; playback & WAV capture pass, DMA IRQ incrementing cleanly |
-| **VIP9000 NPU** | `vipcore.ko` (VIPLite `2.0.3.5-AW`, 7.3 `mmap_lock` write-lock fixed) | Yes | `/dev/vipcore` at 1008 MHz; `vpm_run` `sample.txt` (`12.89 ms`) & `yolov5.nb` (`126.44 ms`), **0 kernel `WARNING`** |
+| **PowerVR BXM-4-64 GPU** | Mainline `drivers/gpu/drm/imagination` (`powervr.ko`) + upstream firmware + Mesa `26.1.6` | Yes | `/dev/dri/card0` + `renderD128`; `BVNC=36.56.104.183`; **Vulkan 1.2 & Zink OpenGL/GLES verified on Debian 13 (`trixie-backports` Mesa `26.1.6`)** |
+| **HDMI 2.0 + Desktop** | `sunxidrm.ko` (7.4 `atomic_create_state`) + `10-sunxi-drm.conf` | Yes | `/dev/dri/card1` (`HDMI-A-1` + `Writeback-1`), `lightdm` + `Xorg :0` + `xfce4-session` auto-start |
+| **Dual Audio + Mainline DMA** | **Mainline `sun6i-dma.ko` (`allwinner,sun60i-a733-dma`)** + `snd_soc_es8323` (ES8389@`0x10`) + `snd_soc_sunxi_*` | Yes | `card 0: sndi2s4` + `card 1: allwinner-hdmi`; playback verified with mainline `sun6i-dma`, 0 lockups |
+| **VIP9000 NPU** | `vipcore.ko` (VIPLite `2.0.3.5-AW`, `mmap_lock` write-lock fixed) | Yes | `/dev/vipcore` at 1008 MHz; `vpm_run` `sample.txt` & `yolov5.nb` PASS, **0 kernel `WARNING`** |
 | **Mainline `etnaviv`** | `CONFIG_DRM_ETNAVIV=m` | Ready | Module loads cleanly; VIP9000 (`model=0x9000, pid=0x1000003b`) awaits upstream `etnaviv_hwdb.c` support |
 | **CedarX VPU** | `sunxi-ve.ko` (`ve`/`ve1`/`ve2`) | Yes | `/dev/cedar_dev` auto-registered & openable |
-| **TUN / Policy Routing / Netfilter** | Built-in `TUN`, `IP_MULTIPLE_TABLES`, `IPV6_MULTIPLE_TABLES` + `nf_tables`/`NAT`/`TPROXY`/`iptables` modules | Yes | `ip rule`, `ip -6 rule`, `nft`, and `mihomo` TUN transparent proxy verified out of the box (uImage `22.41 MiB < 28 MiB`) |
+| **TUN / Policy Routing / Netfilter** | Built-in `TUN`, `IP_MULTIPLE_TABLES`, `IPV6_MULTIPLE_TABLES` + `nf_tables`/`NAT`/`TPROXY`/`iptables` modules | Yes | `ip rule`, `ip -6 rule`, `nft`, and TUN transparent proxy verified out of the box (uImage `22.43 MiB < 28 MiB`) |
 
 ---
 
@@ -107,14 +108,14 @@ Can be built natively on the Orange Pi 4 Pro (`aarch64`) or cross-compiled on `x
 ```bash
 # 1. Clone both repositories side by side
 git clone https://github.com/wzk4work/orangepi4pro-mainline.git
-git clone --depth=1 -b a733-7.3 https://github.com/wzk4work/linux-allwinner-a733.git
+git clone --depth=1 -b a733-7.4 https://github.com/wzk4work/linux-allwinner-a733.git
 
 cd orangepi4pro-mainline
 
 # 2. Build kernel Image, 32-bit Legacy uImage (< 28 MiB), DTB, and in-tree modules
 KERNEL_SRC=../linux-allwinner-a733 ./scripts/build-kernel.sh
 
-# 3. Build all OOT modules (sunxi-dma, sunxidrm, oot-sound, vipcore, sunxi-ve)
+# 3. Build OOT modules (automatically skips oot-dma on Linux >= 7.4)
 ./scripts/build-oot.sh
 
 # 4. Install side-by-side on the board + fetch PowerVR firmware

@@ -36,13 +36,32 @@ build_mod() {
     make "${COMMON_ARGS[@]}" M="$REPO_ROOT/oot/${name}" "$@" modules
 }
 
-build_mod oot-dma
+KVER="$(make -s -C "$BUILD_DIR" kernelversion)"
+KMAJ="${KVER%%.*}"
+KREST="${KVER#*.}"
+KMIN="${KREST%%.*}"
+USE_MAINLINE_DMA="${USE_MAINLINE_DMA:-auto}"
+if [ "$USE_MAINLINE_DMA" = "auto" ]; then
+    if [ "$KMAJ" -gt 7 ] || { [ "$KMAJ" -eq 7 ] && [ "$KMIN" -ge 4 ]; }; then
+        USE_MAINLINE_DMA=1
+    else
+        USE_MAINLINE_DMA=0
+    fi
+fi
+
+if [ "$USE_MAINLINE_DMA" != "1" ]; then
+    build_mod oot-dma
+    cp "$REPO_ROOT/oot/oot-dma/sunxi-dma.ko" "$OUT_DIR/"
+else
+    echo "=== Skipping oot-dma (Linux ${KVER} uses mainline sun6i-dma) ==="
+    rm -f "$OUT_DIR/sunxi-dma.ko"
+fi
+
 build_mod oot-drm
 build_mod oot-sound KBUILD_EXTRA_SYMBOLS="$REPO_ROOT/oot/oot-drm/Module.symvers"
 build_mod oot-vipcore
 build_mod oot-ve
 
-cp "$REPO_ROOT/oot/oot-dma/sunxi-dma.ko" "$OUT_DIR/"
 cp "$REPO_ROOT/oot/oot-drm/sunxidrm.ko" "$OUT_DIR/"
 cp "$REPO_ROOT/oot/oot-vipcore/vipcore.ko" "$OUT_DIR/"
 cp "$REPO_ROOT/oot/oot-ve/sunxi-ve.ko" "$OUT_DIR/"

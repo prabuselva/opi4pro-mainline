@@ -17,13 +17,20 @@ if [ "$(uname -m)" != "aarch64" ]; then
 fi
 
 KREL="$(make -s -C "$BUILD_DIR" kernelrelease)"
-echo "Installing side-by-side kernel ${KREL} (keeping /boot/orangepiEnv.txt untouched)..."
+KVER="$(make -s -C "$BUILD_DIR" kernelversion)"
+TEST_TAG="${TEST_TAG:-${KVER}-a733-test}"
+echo "Installing side-by-side kernel ${KREL} (tag: ${TEST_TAG}, keeping /boot/orangepiEnv.txt untouched)..."
 
 echo "=== 1. Installing in-tree modules ==="
 sudo make -C "$BUILD_DIR" INSTALL_MOD_STRIP=1 modules_install
 
-echo "=== 2. Removing conflicting sun6i-dma.ko (replaced by A733 sunxi-dma.ko) ==="
-sudo rm -f "/lib/modules/${KREL}/kernel/drivers/dma/sun6i-dma.ko"
+if [ -f "$OUT_DIR/extra/sunxi-dma.ko" ]; then
+    echo "=== 2. Removing conflicting sun6i-dma.ko (replaced by OOT A733 sunxi-dma.ko) ==="
+    sudo rm -f "/lib/modules/${KREL}/kernel/drivers/dma/sun6i-dma.ko"
+else
+    echo "=== 2. Keeping mainline sun6i-dma.ko (Linux ${KVER} native A733 DMA) ==="
+    sudo rm -f "/lib/modules/${KREL}/extra/sunxi-dma.ko"
+fi
 
 echo "=== 3. Installing OOT modules into /lib/modules/${KREL}/extra/ ==="
 sudo mkdir -p "/lib/modules/${KREL}/extra"
@@ -31,16 +38,16 @@ sudo cp "$OUT_DIR/extra/"*.ko "/lib/modules/${KREL}/extra/"
 sudo depmod -a "$KREL"
 
 echo "=== 4. Installing side-by-side /boot artifacts ==="
-sudo install -m 0644 "$OUT_DIR/uImage-7.3.6-a733-test" /boot/uImage-7.3.6-a733-test
-sudo mkdir -p /boot/dtb-7.3.6-a733-test/allwinner
-sudo install -m 0644 "$OUT_DIR/sun60i-a733-orangepi-4-pro.dtb" /boot/dtb-7.3.6-a733-test/allwinner/sun60i-a733-orangepi-4-pro.dtb
+sudo install -m 0644 "$OUT_DIR/uImage-${TEST_TAG}" "/boot/uImage-${TEST_TAG}"
+sudo mkdir -p "/boot/dtb-${TEST_TAG}/allwinner"
+sudo install -m 0644 "$OUT_DIR/sun60i-a733-orangepi-4-pro.dtb" "/boot/dtb-${TEST_TAG}/allwinner/sun60i-a733-orangepi-4-pro.dtb"
 sudo install -m 0644 "$OUT_DIR/config-${KREL}" "/boot/config-${KREL}"
 
 echo "=== 5. Generating initramfs & 32-bit Legacy uInitrd ==="
 sudo update-initramfs -c -k "$KREL" || sudo update-initramfs -u -k "$KREL"
 sudo mkimage -A arm -O linux -T ramdisk -C none \
     -n "uInitrd-${KREL}" \
-    -d "/boot/initrd.img-${KREL}" /boot/uInitrd-7.3.6-a733-test
+    -d "/boot/initrd.img-${KREL}" "/boot/uInitrd-${TEST_TAG}"
 
 echo "=== 6. Installing Xorg PrimaryGPU config for dual DRM (powervr + sunxi-drm) ==="
 sudo mkdir -p /etc/X11/xorg.conf.d

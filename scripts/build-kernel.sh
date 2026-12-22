@@ -12,6 +12,7 @@ set -euo pipefail
 #   ARCH          Target arch (default: arm64)
 #   CROSS_COMPILE Cross toolchain prefix when building on x86_64/macOS (e.g. aarch64-linux-gnu-)
 #   JOBS          Parallel jobs (default: nproc)
+#   TEST_TAG      Side-by-side artifact tag (default: <kernelversion>-a733-test, e.g. 7.4.0-a733-test)
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -51,8 +52,10 @@ make "${MAKE_ARGS[@]}" Image allwinner/sun60i-a733-orangepi-4-pro.dtb modules
 
 IMAGE="$BUILD_DIR/arch/arm64/boot/Image"
 DTB="$BUILD_DIR/arch/arm64/boot/dts/allwinner/sun60i-a733-orangepi-4-pro.dtb"
-UIMAGE="$OUT_DIR/uImage-7.3.6-a733-test"
 KREL="$(make -s -C "$KERNEL_SRC" O="$BUILD_DIR" ARCH="$ARCH" kernelrelease)"
+KVER="$(make -s -C "$KERNEL_SRC" O="$BUILD_DIR" ARCH="$ARCH" kernelversion)"
+TEST_TAG="${TEST_TAG:-${KVER}-a733-test}"
+UIMAGE="$OUT_DIR/uImage-${TEST_TAG}"
 
 echo "=== 3. Packing 32-bit Legacy uImage (-A arm, load=0x41000000) ==="
 mkimage -A arm -O linux -T kernel -C none \

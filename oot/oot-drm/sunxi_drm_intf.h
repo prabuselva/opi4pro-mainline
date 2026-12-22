@@ -17,7 +17,23 @@
 #include <drm/drm_print.h>
 #include <drm/drm_drv.h>
 #include <drm/drm_atomic.h>
+#include <linux/version.h>
+#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 4, 0)
 #include <drm/drm_fb_helper.h>
+#else
+#include <drm/drm_client_event.h>
+#include <drm/drm_encoder.h>
+static inline int drm_simple_encoder_init(struct drm_device *dev,
+					  struct drm_encoder *encoder,
+					  int encoder_type)
+{
+	static const struct drm_encoder_funcs simple_encoder_funcs = {
+		.destroy = drm_encoder_cleanup,
+	};
+	return drm_encoder_init(dev, encoder, &simple_encoder_funcs,
+				encoder_type, NULL);
+}
+#endif
 #include <drm/drm_modeset_lock.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_atomic_uapi.h>
