@@ -104,7 +104,8 @@ KERNEL_SRC=../linux-allwinner-a733 CROSS_COMPILE=aarch64-linux-gnu- \
 | `CROSS_COMPILE` | 空 | 主线模式下传给 `modules_install` 的 strip 前缀；在 x86_64 上交叉编译出的内核树**必须**传（如 `aarch64-linux-gnu-`） |
 | `VENDOR_FIX_SCRIPT` | 空 | 从其内嵌 payload 取 `BOOTLOADER` 与 `BOOT_SCR` |
 | `ARCH_ROOTFS_SHA256` | 空 | **不填就是不校验**，脚本会 WARN |
-| `ENABLE_SSHD` | `0` | Arch 基础包**自带 sshd 开机自启**，脚本默认把它关掉 |
+| `ENABLE_SSHD` | `1` | Arch 基础包**自带 sshd 开机自启**，本镜像保持打开；tarball 里**没有任何 host key**，首启由 `sshdgenkeys.service`（`sshd.service` 的 `Wants=`）跑 `ssh-keygen -A` 现场生成，所以开机自启不泄露密钥 |
+| `PKGET_HOLD` | `linux-aarch64* linux-firmware*` | 写进 `/etc/pacman.conf` **`[options]` 段**的 `IgnorePkg`，阻止 `-Syu` 覆盖本板自持的 `/boot` 与 `/usr/lib/firmware`（支持 shell 通配符） |
 | `IMAGE_HOSTNAME` | `opi4pro-arch` | 故意不叫 `HOSTNAME`：bash 会把编译机的主机名塞进这个变量 |
 | `EXTRAARGS` | `cma=256M cpuidle.off=1` | 见第 5 节 |
 | `WANT_INITRD` | `0` | 仅在 aarch64 宿主机上才会调 `mkinitcpio` |
@@ -145,13 +146,26 @@ KERNEL_SRC=../linux-allwinner-a733 CROSS_COMPILE=aarch64-linux-gnu- \
 
 **深睡挂死。** 热频调节（thermal cpufreq 触发 `handle_update`）与深度 idle（PSCI `CPU_SUSPEND`，由 SCP 固件处理）竞争，曾在以太网负载 11–14 分钟后让内核在 idle task 上 `Oops - Undefined instruction` 冻死。原厂参考 `orangepiEnv.txt` 就带 `cpuidle.off=1`，本镜像默认照抄。要恢复 idle，必须同时具备主动散热（压住 60 °C passive trip）与 AXP8191 电压步进修复；折中做法是只关 state1/2 保留 WFI。
 
-**`IgnorePkg` 与 `/boot` 归属。** Arch 基础镜像自带 `linux-aarch64`，它的 `/boot/Image`、`initramfs-linux.img`、`dtbs/` 对本板毫无用处，而一次 `-Syu` 就可能覆盖 `/boot`。脚本在 `/etc/pacman.conf` 追加：
+**`IgnorePkg` 与 `/boot`、`/usr/lib/firmware` 归属。** Arch 基础镜像自带 `linux-aarch64` 家族（内核、headers、docs、tools），它们的 `/boot/Image`、`initramfs-linux.img`、`dtbs/` 对本板毫无用处；Arch 的 `linux-firmware*` 又正好拥有 `/usr/lib/firmware` —— 也就是 PowerVR `powervr/rogue_36.56.104.183_v1.fw` 与 AIC8800D80 Wi-Fi/BT blob 的落地目录。一次 `-Syu` 就可能覆盖 `/boot`，或让新 `linux-firmware` 与这些**不受 pacman 记录**的文件相冲突。脚本写入（默认值见 `PKGET_HOLD`，通配符可同时按住整个内核家族）：
 
 ```text
-IgnorePkg = linux-aarch64 linux-aarch64-headers
+IgnorePkg = linux-aarch64* linux-firmware*
 ```
 
-这些包与文件**保留不删**（删了会让 `pacman -Qkk` 报缺失，而 `verify-board.sh` 要用它的结果）；本板走 `boot.scr → uImage + uInitrd + dtb/${fdtfile}`，那堆文件是死文件。内核升级仍按 `AGENTS.md` 红线 3：`install-safe-arch.sh` 装**带 tag 的并列产物**，验收通过前**不碰 `/boot/orangepiEnv.txt`**。这也是当前不给 `PKGBUILD` + pacman hook 的原因——hook 会在升级瞬间自动改写引导路径，正好是红线禁止的动作。
+**这条指令必须落在 `[options]` 段里。** 基础 `/etc/pacman.conf` 的最后一段是 `[aur]`，早期版本用 `>>` 追加到文件末尾，pacman 于是报 `config file /etc/pacman.conf, line 94: directive 'IgnorePkg' in section 'aur' not recognized`，`-Syu` 直接失败；更糟的是，在只把警告当作噪音的环境里，`/boot` 的保护会**静默失效**。现在脚本用 `awk` 插到 `^\[options\]` 之后，并加了两道硬校验：没有 `[options]` 就报错退出，插完之后再用 awk 复查该指令所在段名，不是 `[options]` 同样报错退出。幂等的判据也必须盯指令本身（`^[[:space:]]*IgnorePkg[[:space:]]*=`）而不是注释标记 —— 标记文本是 `orangepi4pro-mainline`，里面**不含** `opi4pro` 这个子串，早先 `grep -q 'opi4pro'` 因此永不命中、每跑一次就多插一行。
+
+这些包与文件**保留不删**（删了会让 `pacman -Qkk` 报缺失，而 `verify-board.sh` 要用它的结果）；本板走 `boot.scr → uImage + uInitrd + dtb/${fdtfile}`，那堆文件是死文件。代价是别的设备的固件升级也一并被按住 —— 本板的 Wi-Fi/BT/GPU 固件都不来自 `linux-firmware`，所以这笔交换是划算的，需要时用 `PKGET_HOLD="..."` 重建或在板上删掉该行。
+
+**内核缺 Landlock 会让 pacman 7 的沙箱起不来。** pacman 7 默认在 `--sysupgrade` 时用 Landlock 包住脚本执行，而 `CONFIG_SECURITY_LANDLOCK` 在 `security/landlock/Kconfig` 里**没有 `default y`**（只 `depends on SECURITY`），我们的 defconfig 没写它就被静默编掉，于是 `pacman -Syu` 报：
+
+```text
+restricting filesystem access failed because Landlock is not supported by the kernel!
+switching to sandbox user 'alpm' failed!
+```
+
+根因修法是在 `configs/orangepi4pro_defconfig` 里加 `CONFIG_SECURITY_LANDLOCK=y`（`CONFIG_LSM` 的默认串本来就含 `landlock`，无需另外显式写）；临时绕行可用 pacman 官方文档给出的 `DisableSandboxFilesystem`（或命令行 `--disable-sandbox`）。教训：**内核配置里没有 `default y` 的安全模块必须显式打开，否则用户态会按“内核支持”的假设静默降级。**
+
+**并列安装不变。** 内核升级仍按 `AGENTS.md` 红线 3：`install-safe-arch.sh` 装**带 tag 的并列产物**，验收通过前**不碰 `/boot/orangepiEnv.txt`**。这也是当前不给 `PKGBUILD` + pacman hook 的原因——hook 会在升级瞬间自动改写引导路径，正好是红线禁止的动作。
 
 **Legacy 头必须 `ih_os=5` / `ih_arch=2`。** 宿主机上没有 `mkimage` 时构建会回退到 `tools/mkimage-legacy.py`，它的 `linux` 枚举一度被写成 `9`。这样的 `uImage` 在板上会把三个文件全读进内存、打印 `Image Type:  ARM Unknown OS Kernel Image`，然后 `ERROR: booting os 'Unknown OS' (9) is not supported` 死掉——中途那句 `kernel addr 0x41000000 ... exceed kernel scope` 只是全志 U-Boot 的提示，**不是**致命原因。现在 `build-kernel.sh` 与 `build-image-arch.sh` 都优先用真 `mkimage`，回退后也断言 `ih_os`/`ih_arch`/`ih_type` 与 `ih_hcrc`，把这类错误挡在宿主机而不是板上。两条配套实测经验：U-Boot 的 `mw.l` 按**小端**写入，而 Legacy 头字段是大端，内存里改 `ih_hcrc` 只能用 `mw.b` 逐字节写；手工 `bootm` 之前必须 `fdt addr` + `fdt resize`，否则 `/chosen` 建不出来，直接 `FDT creation failed! hanging...` 只能断电。
 
@@ -206,7 +220,7 @@ SDK 自带的 `examples/vpm_run/operator/v2/network_binary.nb` 的 `Target:` 是
 
 ## 8. 已核对 / 待核对
 
-镜像产物已用 `debugfs` 逐项核对：分区表（`start=65536`）、blob 区与源 blob 逐字节一致、`uImage`/`uInitrd` legacy 头两处 CRC 均 OK、`/boot` 落位、`fstab` UUID == 文件系统 UUID（对不上会让 `systemd-fstab-generator` 死等 90 s）、`machine-id` 为 0 字节、无 SSH host key、`sshd` 已从 `multi-user.target.wants` 摘掉、`getty@ttyS0` 与 `aic8800-bt` 已 enable、`/etc/resolv.conf` 指回 `systemd-resolved` stub、`/home/alarm` 属主 `1000:1000` 未被 user namespace 打回 root。（注意：`debugfs` 对截断的文件系统镜像会报 `Can't read a block bitmap`，要么用完整分区，要么用 `tools/inimgscan.py` 直接在裸镜像里定位并校验 legacy 头。）
+镜像产物已用 `debugfs` / `tools/inimgscan.py` 逐项核对：分区表（`start=65536`）、blob 区与源 blob 逐字节一致、`uImage`/`uInitrd` legacy 头两处 CRC 均 OK、`/boot` 落位、`fstab` UUID == 文件系统 UUID（对不上会让 `systemd-fstab-generator` 死等 90 s）、`machine-id` 为 0 字节、无 SSH host key（`sshd` 保持自启，host key 由首启的 `sshdgenkeys.service` 生成）、`getty@ttyS0` 与 `aic8800-bt` 已 enable、`/etc/pacman.conf` 的 `IgnorePkg` 落在 `[options]` 内、`/etc/resolv.conf` 指回 `systemd-resolved` stub、`/home/alarm` 属主 `1000:1000` 未被 user namespace 打回 root。（注意：`debugfs` 对截断的文件系统镜像会报 `Can't read a block bitmap`，要么用完整分区，要么用 `tools/inimgscan.py` 直接在裸镜像里定位并校验 legacy 头。）
 
 ### 8.1 已在实机跑通（`7.4.0-sun60i-net+` + Arch，2026-12-25）
 

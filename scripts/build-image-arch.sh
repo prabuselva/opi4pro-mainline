@@ -173,9 +173,25 @@ ROOTFSTYPE="${ROOTFSTYPE:-ext4}"
 # AXP8191 voltage-stepping patch.
 EXTRAARGS="${EXTRAARGS:-cma=256M cpuidle.off=1}"
 
+# Packages whose upgrades must never touch this board, because the board owns the
+# files they install. This becomes IgnorePkg, and IgnorePkg is only legal inside
+# the [options] section - see the insertion guard below.
+#   linux-aarch64*   - Arch Linux ARM's generic kernel family (linux-aarch64,
+#     -headers, -docs, -tools, -blktests) writes /boot/Image, Image.gz,
+#     initramfs-linux.img and dtbs/; this board boots uImage + uInitrd built from
+#     our own tree.
+#   linux-firmware*  - owns /usr/lib/firmware, which is exactly where the PowerVR
+#     BXM-4-64 firmware (powervr/rogue_*.fw) and the AIC8800D80 Wi-Fi/BT blobs that
+#     the vendor DT bindings point at live. A -Syu that pulled a new linux-firmware
+#     would either conflict with those unpackaged files or replace the tree around
+#     them.
+# Shell-style globs are legal here (pacman.conf(5)). The packages stay installed so
+# pacman's file database remains consistent; only their upgrades are held back.
+PKGET_HOLD="${PKGET_HOLD:-linux-aarch64* linux-firmware*}"
+
 INITRD_SRC="${INITRD_SRC:-}"
 WANT_INITRD="${WANT_INITRD:-0}"
-ENABLE_SSHD="${ENABLE_SSHD:-0}"
+ENABLE_SSHD="${ENABLE_SSHD:-1}"
 EXTRA_SERVICES="${EXTRA_SERVICES:-}"
 
 # --- privilege ---------------------------------------------------------------
@@ -414,11 +430,43 @@ tar -xpf "$ARCH_ROOTFS" -C "$STAGE/rootfs" --exclude='./dev/*'
 mkdir -p "$STAGE/rootfs/dev"
 R="$STAGE/rootfs"
 
-# Arch Linux ARM ships its own linux-aarch64 kernel that writes to /boot. It must
-# never overwrite this board's boot artifacts on a future -Syu.
-if ! grep -q 'opi4pro' "$R/etc/pacman.conf" 2>/dev/null; then
-    printf '\n# orangepi4pro-mainline: this board owns /boot (scripts/build-image-arch.sh).\nIgnorePkg = linux-aarch64 linux-aarch64-headers\n' \
-        >>"$R/etc/pacman.conf"
+# Arch Linux ARM ships its own linux-aarch64 kernel, and Arch ships linux-firmware.
+# Neither may overwrite what this board owns (/boot and /usr/lib/firmware) on a
+# future -Syu; the held packages are listed in PKGET_HOLD above.
+#
+# IgnorePkg is only legal inside [options]. The base /etc/pacman.conf ends with its
+# repository sections ([core] [extra] [alarm] [aur]), so APPENDING the directive puts
+# it inside [aur], where pacman rejects it with
+#   directive 'IgnorePkg' in section 'aur' not recognized
+# and - worse - /boot silently loses its protection while -Syu still succeeds.
+# Guard on the directive itself, never on the comment marker: the marker reads
+# "orangepi4pro-mainline", which does not contain the substring "opi4pro", so the
+# original `grep -q 'opi4pro'` guard never matched and every run appended another
+# IgnorePkg line.
+if ! grep -qE '^[[:space:]]*IgnorePkg[[:space:]]*=' "$R/etc/pacman.conf" 2>/dev/null; then
+    awk -v pkgs="$PKGET_HOLD" '
+        { print }
+        !done && /^\[options\]/ {
+            print "# orangepi4pro-mainline: this board owns /boot and /usr/lib/firmware."
+            print "IgnorePkg = " pkgs
+            done = 1
+        }
+        END { exit !done }
+    ' "$R/etc/pacman.conf" > "$R/etc/pacman.conf.opi" || {
+        rm -f "$R/etc/pacman.conf.opi"
+        echo "ERROR: $R/etc/pacman.conf has no [options] section to place IgnorePkg in." >&2
+        exit 1
+    }
+    mv "$R/etc/pacman.conf.opi" "$R/etc/pacman.conf"
+    # Hard guard: a directive outside [options] is silently ignored by pacman.
+    awk '
+        /^\[/ { sec = $0 }
+        /^[[:space:]]*IgnorePkg[[:space:]]*=/ && sec != "[options]" { bad = 1 }
+        END { exit bad }
+    ' "$R/etc/pacman.conf" || {
+        echo "ERROR: IgnorePkg ended up outside [options] in $R/etc/pacman.conf." >&2
+        exit 1
+    }
 fi
 
 # --- 2. firmware -------------------------------------------------------------
@@ -746,17 +794,25 @@ Do these first
 1. Change the root password (it is '$ROOT_PASSWORD' right now). Never flash a
    machine onto a network with a known password. The 'alarm' user carries the
    same password and is in wheel, so treat it as root.
-2. pacman -Syu --ignore linux-aarch64 linux-aarch64-headers
-   /etc/pacman.conf already ignores the generic linux-aarch64 package: it is not
-   built for this SoC and its /boot files (Image, Image.gz, initramfs-linux.img,
-   dtbs/) are inert here - this board boots uImage + uInitrd via boot.scr. The
-   package is left installed so pacman's file database stays consistent.
+2. pacman -Syu
+   /etc/pacman.conf already holds back the packages that would overwrite files this
+   board owns:
+       IgnorePkg = $PKGET_HOLD
+   'linux-aarch64*' is the Arch Linux ARM generic kernel family (kernel, headers,
+   docs, tools): none of it is built for this SoC and its /boot files (Image,
+   Image.gz, initramfs-linux.img, dtbs/) are inert here, because this board boots
+   uImage + uInitrd via boot.scr. 'linux-firmware*' owns /usr/lib/firmware, where
+   the PowerVR BXM-4-64 firmware and the AIC8800D80 Wi-Fi/BT blobs live. Both stay
+   installed so pacman's file database stays consistent; only their upgrades are
+   skipped. Change the list by rebuilding with PKGET_HOLD="...", or delete the line
+   on the board to take them back.
 3. Networking: Ethernet already comes up. The Arch base image enables
    systemd-networkd (with /etc/systemd/network/eth.network and en.network) plus
    systemd-resolved, so a cable means DHCP and working DNS without any setup.
-   sshd is $([ "$ENABLE_SSHD" = "1" ] && echo ENABLED || echo disabled) in this image; enable it
-   with 'systemctl enable --now sshd' once the password is changed, or rebuild
-   with ENABLE_SSHD=1.
+   sshd is $([ "$ENABLE_SSHD" = "1" ] && echo ENABLED at boot || echo disabled) in this image.
+   Host keys are created by sshdgenkeys.service on first boot, so no key material
+   ships in the image. Log in as 'alarm' (root SSH logins are prohibited by default);
+   after a rebuild with ENABLE_SSHD=0, turn it on with 'systemctl enable --now sshd'.
 4. Wi-Fi and Bluetooth need userspace this minimal image does not carry:
        pacman -S networkmanager bluez
 

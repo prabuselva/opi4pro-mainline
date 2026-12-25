@@ -149,13 +149,16 @@ version-aware: on `>= 7.4` `oot-dma` is skipped and in-tree `sun6i-dma.ko` is
 kept; only on 7.3.x is `sunxi-dma.ko` installed and the in-tree module deleted.
 
 Frequently used switches: `TARGET_IMG`, `KREL`/`KVER`, `NO_DOWNLOAD=1`,
-`ENABLE_SSHD` (default **off**: Arch ships sshd enabled and the password is
-`arch`), `IMAGE_HOSTNAME` (never `HOSTNAME` — bash exports the build machine's
-name there), `EXTRAARGS` (default `cma=256M cpuidle.off=1`), `WANT_INITRD=1`
-(only meaningful on an aarch64 host), `INITRD_SRC`, `WITH_NPU` (default **1**:
-fetch + install the VIPLite 2.0 runtime, pass `WITH_NPU=0` for anything you
-publish), `NPU_DIR` (pre-staged runtime directory). Full list in the script
-header.
+`ENABLE_SSHD` (default **on**: Arch ships sshd enabled and `ROOT_PASSWORD` defaults
+to `arch` for both `root` and `alarm`; the tarball carries **no** host keys, so
+`sshdgenkeys.service` — pulled in by `sshd.service`'s `Wants=` — runs `ssh-keygen -A`
+on first boot and nothing is shared between images), `PKGET_HOLD` (default
+`linux-aarch64* linux-firmware*`, the `IgnorePkg` list), `IMAGE_HOSTNAME` (never
+`HOSTNAME` — bash exports the build machine's name there), `EXTRAARGS` (default
+`cma=256M cpuidle.off=1`), `WANT_INITRD=1` (only meaningful on an aarch64 host),
+`INITRD_SRC`, `WITH_NPU` (default **1**: fetch + install the VIPLite 2.0 runtime,
+pass `WITH_NPU=0` for anything you publish), `NPU_DIR` (pre-staged runtime
+directory). Full list in the script header.
 
 The NPU fetch is not optional infrastructure: `vipcore.ko` only creates
 `/dev/vipcore`, so without `libNBGlinker.so` + `libVIPhal.so` no user on the
@@ -175,11 +178,16 @@ The script self-verifies at the end. Confirm all of these in its output:
       source: `dd if=$IMG bs=512 skip=16 count=35504 | sha256sum`.
 - [ ] ext4 superblock UUID == the UUID in `/etc/fstab` (a mismatch makes
       `systemd-fstab-generator` stall for 90 s).
-- [ ] `/etc/machine-id` is 0 bytes, `/etc/ssh/ssh_host_*` gone, `sshd` removed
-      from `multi-user.target.wants`, `getty@ttyS0` + `aic8800-bt` enabled.
-- [ ] `orangepiEnv.txt` contains no `#` lines and matches the intended `rootdev`.
+- [ ] `/etc/machine-id` is 0 bytes and `/etc/ssh/ssh_host_*` is absent (keys come
+      from `sshdgenkeys.service` on first boot); `sshd`, `getty@ttyS0` and
+      `aic8800-bt` are enabled in `multi-user.target.wants`.
+- [ ] `orangepiEnv.txt` contains no `#` lines and **no** `rootdev=`: the kernel must
+      receive `root=PARTUUID=` resolved by `boot.cmd`, because mainline enumerates
+      the TF slot as `mmcblk2`, not `mmcblk0`.
 - [ ] `/home/alarm` still owned `1000:1000` (proof the uid range was mapped).
 - [ ] `sha256` sidecar written next to the image.
+- [ ] `IgnorePkg` landed inside `[options]`: `pacman -Q --config <staged>/etc/pacman.conf`
+      prints no `directive 'IgnorePkg' in section '<repo>' not recognized` warning.
 - [ ] Mainline images only: every OOT `.ko` under
       `/usr/lib/modules/<KREL>/extra` carries the expected `vermagic`,
       `powervr.ko` + `sun6i-dma.ko` are installed, and `/usr/lib/firmware/{powervr,aic8800}`
@@ -229,12 +237,37 @@ No image from this script is "verified" until it cold-boots on hardware:
 
 ## 7. Arch-specific traps
 
-- **`/boot` ownership vs `pacman`.** `/etc/pacman.conf` carries
-  `IgnorePkg = linux-aarch64 linux-aarch64-headers`. Keep those packages
-  installed but ignored: removing them makes `pacman -Qkk` report missing files,
-  which `verify-board.sh` relies on. Their `/boot/Image`, `initramfs-linux.img`
-  and `dtbs/` are inert on this board. No pacman hook on purpose — a hook that
-  rewrites the boot path during an upgrade is exactly what guardrail 3 forbids.
+- **`IgnorePkg` must sit inside `[options]`, and it must cover firmware too.**
+  `/etc/pacman.conf` carries `IgnorePkg = linux-aarch64* linux-firmware*`
+  (`PKGET_HOLD`). `linux-aarch64*` is the ALARM generic kernel family whose
+  `/boot/Image`, `initramfs-linux.img` and `dtbs/` are inert here; `linux-firmware*`
+  owns `/usr/lib/firmware`, which is exactly where the PowerVR `rogue_*.fw` and the
+  AIC8800D80 blobs live. Keep the packages **installed** but ignored: removing them
+  makes `pacman -Qkk` report missing files, which `verify-board.sh` relies on. No
+  pacman hook on purpose — a hook that rewrites the boot path during an upgrade is
+  exactly what guardrail 3 forbids.
+- **Appending `IgnorePkg` silently loses the protection.** The base file's last
+  section is `[aur]`, so `printf ... >> /etc/pacman.conf` puts the directive in the
+  wrong section: pacman prints
+  `config file /etc/pacman.conf, line 94: directive 'IgnorePkg' in section 'aur' not recognized`
+  and `-Syu` fails; where that warning is treated as noise, `/boot` protection is
+  simply gone. The builder now inserts after `^\[options\]` and hard-fails both when
+  `[options]` is missing and when a post-insert scan finds the directive in any other
+  section. Make any idempotency guard match the **directive**
+  (`^[[:space:]]*IgnorePkg[[:space:]]*=`), never the comment marker: the marker says
+  `orangepi4pro-mainline`, which does not contain the substring `opi4pro`, so the
+  original `grep -q 'opi4pro'` never matched and every run appended another line.
+- **No Landlock in the kernel breaks `pacman -Syu`.** pacman 7 sandboxes scriptlet
+  execution with Landlock, and `CONFIG_SECURITY_LANDLOCK` has **no `default y`**
+  (it only `depends on SECURITY`), so an unlisted defconfig silently drops it and
+  the upgrade dies with libalpm's
+  `restricting filesystem access failed because Landlock is not supported by the kernel!`
+  followed by `switching to sandbox user 'alpm' failed!`. Fix at the root with
+  `CONFIG_SECURITY_LANDLOCK=y` in `configs/orangepi4pro_defconfig` (`CONFIG_LSM`'s
+  default already lists `landlock`); note it also selects `SECURITY_NETWORK` and
+  `SECURITY_PATH`, which change core struct layouts, so rebuild the OOT modules
+  after enabling it. The documented interim escape hatches are
+  `DisableSandboxFilesystem` and `--disable-sandbox`.
 - **`cpuidle.off=1` is not decoration.** A thermal cpufreq transition racing PSCI
   `CPU_SUSPEND` oopses the kernel on the idle task (11–14 min into Ethernet
   load). Removing it needs active cooling **and** the AXP8191 voltage-stepping
