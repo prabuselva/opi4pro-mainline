@@ -2,7 +2,7 @@
 
 日期：2026-11-28
 
-适用平台：Orange Pi 4 Pro（Allwinner A733 / `sun60iw2`，6× Cortex-A55 + 2× Cortex-A76，8 GiB LPDDR5，468 GiB eMMC，26 MHz 晶振，AXP8191 PMIC）
+适用平台：Orange Pi 4 Pro（Allwinner A733 / `sun60iw2`，6× Cortex-A55 + 2× Cortex-A76，4 GiB LPDDR5，26 MHz 晶振，AXP8191 PMIC）
 
 目标成果：在保留原厂 `6.6.98-sun60iw2-cve98432` 安全回退的前提下，将主线 **Linux `7.3.6-sun60i+`** 完整移植并实机跑通全部常用外设与扩展能力（含千兆以太网、Wi-Fi 6、蓝牙 5.4、USB 2/3、PCIe RC、PowerVR BXM-4-64 GPU、VIP9000 NPU + YOLOv5、HDMI 2.0 + LightDM/XFCE4 桌面、ES8389 + HDMI 双声卡与 DMA 播录、VPU、RTC、5 温区与 2.002 GHz 大小核调频），实现**冷启动全自动加载且零内核告警**。
 
@@ -186,7 +186,7 @@ Allwinner A733（`sun60iw2`）在 Linux 7.3 主线中尚未合入完整 SoC 支�
 - **根因**：A733 的 `dma-v106` 与旧版 Sun6i DMA 有四处硬件差异：
   1. 中断寄存器改为每通道独立：`DMA_IRQ_EN_V102(x) = 0x134 + x*0x40`、`DMA_IRQ_STAT_V102(x) = 0x138 + x*0x40`。
   2. 多核共享控制器必须显式路由中断到 ARM64 CPU：`DMA+0x34 = 0xFF`（通道 0..7 归 ARM64）、`DMA+0x38 = 0xFF00`（通道 8..15 归 MCU）。
-  3. 8 GiB 内存下高位地址位域为 `SRC << 11` / `DST << 15`（32G 寻址），与 A100 的 `<< 16`/`<< 18` 不同。
+  3. 高位地址位域为 `SRC << 11` / `DST << 15`（字段宽度支持 32G 寻址；本板 `memory` 节点实为 4 GiB），与 A100 的 `<< 16`/`<< 18` 不同。
   4. `DMA_CHAN_PAUSE_PAUSE` 为 `BIT(0)` 而非主线的 `BIT(1)`，且 cyclic 回调处理方式不同。
 - **解法**：直接将原厂验证过的 `sunxi-dma.c` 移植到 Linux 7.3（`oot-dma/sunxi-dma.ko`，仅改 `tasklet_setup` 与 `void remove`），并移除冲突的 `sun6i-dma.ko` 后执行 `depmod -a`，播录 DMA 彻底稳定。
 

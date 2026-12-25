@@ -17,7 +17,7 @@
 ### 当前已验收稳定基线（2026-12）
 - **内核**：`Linux 7.4.0-sun60i-net+`（`CONFIG_LOCALVERSION="-sun60i-net"`，`CONFIG_LOCALVERSION_AUTO=n`，`uImage` `22.43 MiB < 28 MiB`）
 - **用户态系统**：`Debian 13.8 (Trixie)` + `XFCE 4.20` + `Mesa 26.1.6-1~bpo13+1`（`trixie-backports`）
-- **已全项冷启验收且零内核告警**：8 核 big.LITTLE（A55 `1794 MHz` / A76 `2002 MHz`）、主线 `pinctrl-sun60i-a733` + `pinctrl-sun55i-a523-r`、主线 `sun6i-dma`（已去除 `oot-dma`）、eMMC + TF 卡（`&sdc0`）、千兆以太网（`end0`）、Wi-Fi 6（`wlan0`）、蓝牙 5.4（`hci0`）、USB 2/3.1 + PCIe RC、PowerVR BXM-4-64 主线驱动 + 开源 Vulkan 1.2 / Zink、VIP9000 NPU（`vipcore.ko`）、HDMI 2.0 + LightDM/XFCE、ES8389 + HDMI 双声卡、VPU（`sunxi-ve.ko`）、RTC、5 温区、TUN 策略路由 + `nftables`/NAT/TPROXY。
+- **已全项冷启验收且零内核告警**：8 核 big.LITTLE（A55 `1794 MHz` / A76 `2002 MHz`）、主线 `pinctrl-sun60i-a733` + `pinctrl-sun55i-a523-r`、主线 `sun6i-dma`（已去除 `oot-dma`）、TF 卡（`&sdc0`；本板为 **4 GiB / 无 eMMC** 版本）、千兆以太网（`end0`）、Wi-Fi 6（`wlan0`）、蓝牙 5.4（`hci0`）、USB 2/3.1 + PCIe RC、PowerVR BXM-4-64 主线驱动 + 开源 Vulkan 1.2 / Zink、VIP9000 NPU（`vipcore.ko`）、HDMI 2.0 + LightDM/XFCE、ES8389 + HDMI 双声卡、VPU（`sunxi-ve.ko`）、RTC、5 温区、TUN 策略路由 + `nftables`/NAT/TPROXY。
 
 ---
 
@@ -66,10 +66,12 @@
 
 完整寄存器、电源轨与引脚表见 [docs/hardware-reference.md](docs/hardware-reference.md)。最常用的核心事实：
 
-- **SoC**：Allwinner A733（`sun60iw2`），6× Cortex-A55 + 2× Cortex-A76，8 GiB LPDDR5，468 GiB eMMC，26 MHz 晶振（`dcxo26M`）
+- **SoC**：Allwinner A733（`sun60iw2`），6× Cortex-A55 + 2× Cortex-A76，**4 GiB** LPDDR5（主线实测 `memory@40000000` 的 `reg = <0x0 0x40000000 0x0 0x100000000>`，`MemTotal = 3941052 kB`），26 MHz 晶振（`dcxo26M`）
+- **本板无 eMMC（已确认为 4 GiB / 无 eMMC 硬件版本）**：原厂 DT 的 `mmc2` = `4022000.sdmmc`（`non-removable`、8-bit、带 `vmmc`/`vqmmc`）在本主线内核下仍会 `okay` 并 `initialized`，但**没有任何卡绑定**（`/sys/bus/mmc/devices` 只有 Wi-Fi 与 TF 卡），这与板上根本没焊 eMMC 一致；第二路候选 `4023000.sdmmc` 在 DT 中为 `disabled`。写文档/脚本时一律以实机 `lsblk` 为准，**不要假定存在 eMMC**（早期文档里的 `468 GiB eMMC` 仅指 PCIe NVMe，不是板载存储）。
 - **PMIC**：AXP8191（39 路稳压，`BLDO5/CLDO1 = 1.8V`，`BLDO1/2/5` 供以太网/音频）
 - **PowerVR GPU**：主线 `drivers/gpu/drm/imagination`（`powervr.ko`），真实硅片 **BVNC = `36.56.104.183`**（BXM-4-64 MC1），官方开源固件 `rogue_36.56.104.183_v1.fw`（`/lib/firmware/powervr/`）；双 DRM 下通过 `configs/xorg/10-sunxi-drm.conf` 指定 `sunxi-drm` 为 Xorg `PrimaryGPU`
 - **VIP9000 NPU**：`oot/oot-vipcore`（`vipcore.ko`，VIPLite `2.0.3.5-AW`）；硬件 ID：`chipModel=0x9000`、`chipRevision=0x9202`、`productID=0x1000003b`（内核已预留 `CONFIG_DRM_ETNAVIV=m` 持续跟踪主线支持进展）
+- **VIP9000 用户态**：光有 `/dev/vipcore` 跑不了模型，还需闭源 VIPLite **2.0** 运行时 `libNBGlinker.so` + `libVIPhal.so`（**不要**去找 v1.13 那一支的 `libVIPlite.so`/`libVIPuser.so`，那是 VIP-Nano）。`scripts/fetch-npu-userspace.sh` 按 commit + SHA256 取回并交叉编译 `vpm_run`；Arch 镜像默认内置（`WITH_NPU=0` 关闭 —— 专有二进制，对外发布前请关）。NBG 的 `Target:` 必须是 `0x1000003b`（可用同仓 `tools/nbinfo` 在 x86 宿主机检查）；把 ONNX/Caffe/TF 编成 NBG 的 ACUITY Toolkit 由全志自家渠道分发，本仓库不镜像，所以当前只能跑现成模型。
 - **ES8389 声卡**：由根节点 `reg_pb8_en` 拉高 `PB8`（`gpio40`），固定位于 `i2c-4` 地址 `0x10`
 - **无线**：AIC8800D80（树内 `aic8800_{bsp,fdrv,btlpm}`），`ttyS1` 1.5 Mbps + `flow` 硬件流控；蓝牙冷启需解除 `rfkill` 软阻塞并执行 `lpm=0` + `btwrite` `0 → 1` 上升沿唤醒脉冲
 
@@ -83,29 +85,42 @@
 ├── .agents/skills/                  # 按需加载的项目专属工作流技能
 │   ├── kernel-upgrade/SKILL.md      # 升级主线/稳定版内核全流程 SOP
 │   ├── debian-upgrade/SKILL.md      # 升级 Debian 发行版与 Mesa 图形栈 SOP
-│   └── image-release/SKILL.md       # 打包脱敏社区镜像与发布 Release SOP
+│   ├── image-release/SKILL.md       # 打包脱敏社区镜像与发布 Release SOP
+│   └── arch-port/SKILL.md           # Arch Linux ARM 适配与免板端镜像构建 SOP
 ├── .env.local.example               # 机器私有配置模板（复制为 .env.local 使用）
+├── boot/
+│   └── vendor/                        # 原厂 U-Boot 引导脚本（boot.cmd / boot.scr）与出处说明
 ├── configs/
 │   ├── orangepi4pro_defconfig       # 可复现内核配置（含策略路由/nftables/NAT/TPROXY）
 │   └── xorg/10-sunxi-drm.conf       # 双 DRM PrimaryGPU 配置
+├── overlay/
+│   └── arch/                          # Arch Linux ARM 专属覆盖层（AIC8800 蓝牙 attach + unit）
 ├── oot/                             # 6 组 OOT 驱动源码（oot-{inc,dma,drm,sound,ve,vipcore}）
 ├── scripts/
 │   ├── check-upstream.sh            # 查询 kernel.org 最新版本并与当前基线对比
 │   ├── build-kernel.sh              # 编译 Image、32 位 uImage (<28 MiB)、DTB、树内模块
 │   ├── build-oot.sh                 # 按依赖顺序编译全部 OOT 模块
 │   ├── fetch-firmware.sh            # 拉取并校验官方 PowerVR 固件
-│   ├── install-safe.sh              # 旁路安全安装（绝不改动 orangepiEnv.txt）
-│   └── verify-board.sh              # 板端冷启后全外设自动验收脚本
+│   ├── fetch-npu-userspace.sh       # 拉取并校验 VIP9000 闭源用户态（VIPLite 2.0）+ 现编 vpm_run
+│   ├── install-safe.sh              # 旁路安全安装（Debian/Ubuntu，绝不改动 orangepiEnv.txt）
+│   ├── install-safe-arch.sh         # 旁路安全安装（Arch：mkinitcpio + uInitrd，同样不动 env）
+│   ├── build-image-arch.sh          # 免板端、免 loop 挂载组装 Arch Linux ARM 可烧录镜像
+│   └── verify-board.sh              # 板端冷启后全外设自动验收脚本（包管理检查按发行版分派）
 ├── tools/serial/                    # Mac/Linux 宿主机串口守护与自动旁路测试工具
 │   ├── serial_daemon.py             # 串口驻留守护进程（日志 + FIFO + autobreak + SysRq）
 │   ├── sercmd.py                    # 通过 FIFO 发送命令并按正则等待输出
 │   ├── boot_test.sh                 # 通用 U-Boot 旁路引导测试脚本（支持 16s 硬件看门狗）
 │   └── README.md
+├── tools/mkimage-legacy.py          # 纯 Python Legacy uImage/uInitrd 封装器（宿主机无 mkimage 时）
+├── tools/inimgscan.py               # 在裸镜像内直接定位并校验 Legacy 头（烧卡前最后一道）
+├── tools/imgcheck.py                # 对已解包的 uImage/uInitrd 做同样的 Legacy 头校验
+├── tools/extract-vendor-payload.sh  # 从原厂 u-boot_partition_fix.sh 提取引导 blob / ref_boot.scr
 └── docs/
     ├── hardware-reference.md        # 硬件地址、寄存器、PMIC 电源轨与引脚速查表
     ├── roadmap.md                   # 当前状态与后续主线内核 / Debian 适配路线图
     ├── porting-guide.md             # Linux 7.3.6 移植复盘与 16 大避坑指南（脱敏公开版）
-    └── debian13-upgrade-guide.md    # Debian 13 + Mesa 26.1.6 PowerVR 升级与镜像指南
+    ├── debian13-upgrade-guide.md    # Debian 13 + Mesa 26.1.6 PowerVR 升级与镜像指南
+    └── archlinux-port-guide.md      # Arch Linux ARM 适配：引导契约、镜像构建与未验收项
 ```
 
 ---
@@ -116,5 +131,6 @@
 - **准备升级到新主线/稳定内核（如 `7.3.8` / `7.4`）**：激活技能 `.agents/skills/kernel-upgrade/SKILL.md`
 - **准备升级 Debian 或 Mesa 图形栈（如 `13.x` / `14 Forky`）**：激活技能 `.agents/skills/debian-upgrade/SKILL.md`
 - **准备打包可烧录 `.img.xz` 镜像或发版**：激活技能 `.agents/skills/image-release/SKILL.md`
+- **构建 / 维护 Arch Linux ARM 镜像**：激活技能 `.agents/skills/arch-port/SKILL.md`（详见 `docs/archlinux-port-guide.md`）
 - **串口自动旁路测试新内核**：先在 `.env.local` 配好串口与 `ROOT_PARTUUID`，参考 `tools/serial/README.md` 启动 `serial_daemon.py` 并运行 `tools/serial/boot_test.sh`
 - **板端运行全外设验收**：在开发板上执行 `./scripts/verify-board.sh`

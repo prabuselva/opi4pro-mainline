@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# AIC8800D80 Bluetooth UART attach (ttyS1) for Arch Linux ARM.
+#
+# Arch has no Orange Pi BSP package, so the vendor script
+# /usr/lib/orangepi/orangepi-hardware-optimization does not exist here. This is a
+# faithful port of the cold-boot attach sequence proven on Debian 13 in
+# docs/debian13-upgrade-guide.md (section "三"), which fixed two failure modes:
+#
+#   1. rfkill0 (Bluetooth) comes up soft-blocked on a cold boot with no network.
+#   2. Writing lpm=1 and then btwrite=1 produces NO rising edge on the bt_wake
+#      pin, so the controller never wakes and hciattach times out on
+#      HCI_Reset (03 0c 00). The wake must be lpm=0, btwrite=0, then btwrite=1.
+set -u
+
+TTY="${1:-/dev/ttyS1}"
+RATE="${RATE:-1500000}"
+TRIES="${TRIES:-3}"
+
+log() { printf '[aic8800-bt] %s\n' "$*"; }
+
+# 1. Wait for the btlpm sleep interface and the Wi-Fi interface. On a cold boot
+#    with no network these appear late; attaching before they exist is the race
+#    that produced the original intermittent HCI_Reset timeout.
+for _ in $(seq 1 60); do
+    if [ -e /proc/bluetooth/sleep/btwrite ] && [ -d /sys/class/net/wlan0 ]; then
+        break
+    fi
+    sleep 1
+done
+
+if [ ! -e /proc/bluetooth/sleep/btwrite ]; then
+    log "ERROR: /proc/bluetooth/sleep/btwrite never appeared."
+    log "       Is the AIC8800 Bluetooth driver (aic8800_btlpm) present in this kernel?"
+    exit 1
+fi
+if [ ! -e "$TTY" ]; then
+    log "ERROR: $TTY not present."
+    exit 1
+fi
+sleep 1
+
+# 2. Clear every Bluetooth rfkill soft block (sysfs state 1 == unblocked).
+for _r in /sys/class/rfkill/rfkill*; do
+    if [ "$(cat "$_r/type" 2>/dev/null)" = "bluetooth" ]; then
+        echo 1 >"$_r/state" 2>/dev/null || true
+    fi
+done
+
+# 3. Resolve an attach helper. The Orange Pi BSP ships hciattach_opi, which is
+#    BlueZ's hciattach with an added "aic" protocol. Upstream BlueZ has no such
+#    protocol, so a plain hciattach cannot attach this controller.
+ATTACH=""
+for cand in /usr/bin/hciattach_opi /usr/local/bin/hciattach_opi /usr/sbin/hciattach_opi; do
+    if [ -x "$cand" ]; then
+        ATTACH="$cand"
+        break
+    fi
+done
+
+if [ -z "$ATTACH" ]; then
+    log "ERROR: no hciattach_opi found (searched /usr/bin, /usr/local/bin, /usr/sbin)."
+    log "       Arch does not package the Orange Pi patched hciattach."
+    log "       Extract it from the Orange Pi Debian BSP rootfs, or build BlueZ with"
+    log "       the 'aic' protocol added to hciattach. Until then Bluetooth stays off;"
+    log "       Wi-Fi, GPU, audio and the rest of the system are unaffected."
+    exit 1
+fi
+
+# 4. Wake pulse + attach, retried. btwrite 0 -> 1 is the rising edge on bt_wake.
+for _i in $(seq 1 "$TRIES"); do
+    echo 0 >/proc/bluetooth/sleep/lpm 2>/dev/null || true
+    echo 0 >/proc/bluetooth/sleep/btwrite 2>/dev/null || true
+    sleep 0.2
+    echo 1 >/proc/bluetooth/sleep/btwrite
+    if "$ATTACH" -n -s "$RATE" "$TTY" aic "$RATE" flow; then
+        log "attached $TTY at ${RATE} baud via $ATTACH"
+        if command -v hciconfig >/dev/null 2>&1; then
+            hciconfig hci0 up 2>/dev/null || true
+        fi
+        exit 0
+    fi
+    log "attach attempt $_i/$TRIES failed, retrying"
+    sleep 2
+done
+
+log "ERROR: could not attach Bluetooth on $TTY after $TRIES attempts."
+exit 1

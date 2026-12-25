@@ -6,7 +6,7 @@
 [![Board](https://img.shields.io/badge/Board-Orange%20Pi%204%20Pro%20(A733)-orange)](https://github.com/wzk4work/orangepi4pro-mainline)
 [![License](https://img.shields.io/badge/License-GPL--2.0--only-green)](LICENSE)
 
-面向 **Orange Pi 4 Pro**（**全志 A733 / `sun60iw2`**，6× Cortex-A55 + 2× Cortex-A76，8 GiB LPDDR5，eMMC，26 MHz 晶振，AXP8191 PMIC）的**主线优先 Linux 7.4** 内核移植与构建套件。常用外设全面对标原厂 BSP `6.6.98`，从冷启动到 NPU 推理、双声卡播放、LightDM/XFCE4 桌面启动全程**零内核 `WARNING` / `BUG` / `Oops`**；并已全面切至上游 Linux 7.4 原生 **`pinctrl-sun60i-a733`** 与 **`sun6i-dma`**（成功移除 `oot-dma` 与 2,851 行自维护 pinctrl 代码）。
+面向 **Orange Pi 4 Pro**（**全志 A733 / `sun60iw2`**，6× Cortex-A55 + 2× Cortex-A76，**4 GiB** LPDDR5（板载无 eMMC），26 MHz 晶振，AXP8191 PMIC）的**主线优先 Linux 7.4** 内核移植与构建套件。常用外设全面对标原厂 BSP `6.6.98`，从冷启动到 NPU 推理、双声卡播放、LightDM/XFCE4 桌面启动全程**零内核 `WARNING` / `BUG` / `Oops`**；并已全面切至上游 Linux 7.4 原生 **`pinctrl-sun60i-a733`** 与 **`sun6i-dma`**（成功移除 `oot-dma` 与 2,851 行自维护 pinctrl 代码）。
 
 > **配套内核源码仓**：[`wzk4work/linux-allwinner-a733`](https://github.com/wzk4work/linux-allwinner-a733)（分支 `a733-7.4`，干净 `rebase` 于上游 `v7.4`，`drivers/pinctrl/` 与 `drivers/dma/` 与上游零差异；`a733-7.3` 分支继续保留用于 `7.3.x`）。
 
@@ -47,7 +47,7 @@ orangepi4pro-mainline/
 | :--- | :--- | :---: | :--- |
 | **CPU / SMP / CPUFreq** | 主线 `cpufreq-dt` + `sun60iw2` CCU | 是 | 8 核全上线；A55 最高 `1794 MHz`，A76 最高 `2002 MHz` |
 | **Pinctrl / GPIO / IRQ** | **主线 `pinctrl-sun60i-a733` + `pinctrl-sun55i-a523-r`**（DT `allwinner,pinmux`） | 是 | 零自维护 pinctrl 源码；165 组引脚与全部 IRQ bank（`PB..PK`、`PL..PM`）验证通过 |
-| **内存 / eMMC / TF 卡 / ZRAM** | 主线 `sunxi-mmc` + `zram` | 是 | 7.7 GiB 可用内存（256 MiB CMA），468 GiB eMMC HS400，TF 卡槽（`sdc0`）热插拔与 SDXC 冷启已验证 |
+| **内存 / TF 卡 / NVMe / ZRAM** | 主线 `sunxi-mmc` + `zram` | 是 | **4 GiB / 无 eMMC** 版本实测 `3.7 GiB` 可用内存（`MemTotal = 3941052 kB`，256 MiB CMA），PCIe RC 下挂 `465.8 GiB` NVMe，TF 卡槽（`sdc0`）热插拔与 SDXC 冷启已验证 |
 | **时钟 / 电源域 / 看门狗** | `ccu-sun60iw2{,-r,-rtc}`、主线 `sun55i-pck-600` (11 PD)、`sunxi-wdt` | 是 | 上游 7.4 已原生合入 `ccu_helper_wait_for_lock` 原子轮询，零告警，16 秒硬件看门狗 |
 | **PMIC / 温控 / SID / RTC** | `axp8191` (39 路稳压)、`sun8i-thermal` (5 温区)、`sunxi-sid`、`rtc-hym8563` | 是 | `cpub/cpul/gpu/npu/ddr` 校准温区读数正常；`/dev/rtc0` 读写正常 |
 | **千兆以太网 (`end0`)** | 主线 `dwmac-sun55i`（GMAC210 胶水）+ `motorcomm` YT8531 | 是 | `1000Mbps/Full`（`rgmii-rxid`，125 MHz 时钟输出） |

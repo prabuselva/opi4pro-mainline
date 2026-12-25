@@ -6,6 +6,8 @@ dist/
 *.ko
 *.cmd
 .*.cmd
+# ...but the vendor boot-script source is a mkimage input, not kbuild junk
+!boot/vendor/boot.cmd
 *.mod
 *.mod.c
 *.order

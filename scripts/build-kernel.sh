@@ -58,10 +58,47 @@ TEST_TAG="${TEST_TAG:-${KVER}-a733-test}"
 UIMAGE="$OUT_DIR/uImage-${TEST_TAG}"
 
 echo "=== 3. Packing 32-bit Legacy uImage (-A arm, load=0x41000000) ==="
-mkimage -A arm -O linux -T kernel -C none \
+# Same resolution order as build-image-arch.sh: real mkimage, then the
+# repo wrapper for hosts without uboot-tools.
+if command -v mkimage >/dev/null 2>&1; then
+    MKIMAGE=(mkimage)
+elif command -v python3 >/dev/null 2>&1 && [ -f "$REPO_ROOT/tools/mkimage-legacy.py" ]; then
+    MKIMAGE=(python3 "$REPO_ROOT/tools/mkimage-legacy.py")
+    echo "no mkimage on PATH; using tools/mkimage-legacy.py"
+else
+    echo "ERROR: need mkimage (uboot-tools) or python3 for tools/mkimage-legacy.py" >&2
+    exit 1
+fi
+
+"${MKIMAGE[@]}" -A arm -O linux -T kernel -C none \
     -a 0x41000000 -e 0x41000000 \
     -n "Linux-${KREL}" \
     -d "$IMAGE" "$UIMAGE"
+
+# Fail here rather than on the board: a Legacy header with the wrong ih_os makes
+# U-Boot load every file and then abort with
+#   ERROR: booting os 'Unknown OS' (N) is not supported
+# and ih_arch has to stay 2 (arm) even though the payload is an arm64 Image,
+# because the on-board U-Boot is 32-bit.
+python3 - "$UIMAGE" <<'PY'
+import struct, sys, zlib
+raw = open(sys.argv[1], "rb").read(64)
+if len(raw) < 64 or struct.unpack_from(">I", raw, 0)[0] != 0x27051956:
+    sys.exit("ERROR: no Legacy uImage magic")
+os_, arch, typ = raw[28], raw[29], raw[30]
+errs = []
+if os_ != 5:
+    errs.append(f"ih_os={os_}, U-Boot would say 'Unknown OS ({os_})' - must be 5 (linux)")
+if arch != 2:
+    errs.append(f"ih_arch={arch}, must be 2 (arm): the on-board U-Boot is 32-bit")
+if typ != 2:
+    errs.append(f"ih_type={typ}, must be 2 (kernel)")
+if zlib.crc32(raw[:4] + b"\0\0\0\0" + raw[8:], 0) != struct.unpack_from(">I", raw, 4)[0]:
+    errs.append("ih_hcrc does not match the header bytes")
+if errs:
+    sys.exit("ERROR: " + "; ".join(errs))
+PY
+echo "uImage header: arm linux kernel (ok)"
 
 UIMAGE_SIZE=$(wc -c < "$UIMAGE")
 echo "uImage size: $((UIMAGE_SIZE / 1024 / 1024)) MiB (${UIMAGE_SIZE} bytes)"

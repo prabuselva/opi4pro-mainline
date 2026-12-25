@@ -11,8 +11,8 @@ Concise engineering cheat sheet consolidated from real-hardware bring-up and deb
 | **Board** | Orange Pi 4 Pro |
 | **SoC** | Allwinner A733 (`sun60iw2` / `sun60iw2p1`) |
 | **CPU** | 6× Cortex-A55 (`416–1794 MHz`) + 2× Cortex-A76 (`416–2002 MHz`) |
-| **RAM** | 8 GiB LPDDR5 (`~7.7 GiB` usable with `256 MiB` CMA) |
-| **Storage** | 468 GiB eMMC (`mmc 2` in U-Boot / `mmcblk1` in Linux, HS400) + TF Card (`&sdc0` / `mmc 0`) |
+| **RAM** | **4 GiB** LPDDR5 — mainline `memory@40000000` `reg = <0x0 0x40000000 0x0 0x100000000>`, `MemTotal = 3941052 kB` (`~3.76 GiB` with `256 MiB` CMA) |
+| **Storage** | TF Card (vendor `&sdc0` / U-Boot `mmc 0`; mainline enumerates it as **`mmcblk2`**) + PCIe NVMe (`465.8 GiB` Netac SSD, visible under `7.4`). **No on-board eMMC — this is the 4 GiB / no-eMMC variant** (confirmed 2026-12-25): the eMMC-shaped host `4022000.sdmmc` (vendor `mmc2`, `non-removable`, 8-bit) still `okay` + `initializes` but binds no device, and the second candidate `4023000.sdmmc` is `disabled` in the DTB |
 | **Crystal** | `26 MHz` (`dcxo26M` → `24 MHz` `pll-ref` conversion in `ccu-sun60iw2-rtc`) |
 | **PMIC** | X-Powers AXP8191 (39 regulator rails) |
 | **Ethernet** | Allwinner GMAC210 (`dwmac-sun55i`) + Motorcomm YT8531 (`rgmii-rxid`, `125 MHz clk-out`) |

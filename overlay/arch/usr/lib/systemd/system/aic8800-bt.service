@@ -1,0 +1,20 @@
+[Unit]
+Description=AIC8800D80 Bluetooth UART attach (ttyS1)
+Documentation=https://github.com/wzk4work/orangepi4pro-mainline/blob/archlinux_support/docs/archlinux-port-guide.md
+Wants=systemd-udev-trigger.service
+After=systemd-udev-trigger.service
+# bluez must not open the UART until the controller has been attached.
+Before=bluetooth.service
+
+[Service]
+# hciattach_opi is started with -n, so it stays in the foreground for the whole
+# lifetime of the attached controller. A oneshot whose ExecStart never returns
+# never completes its job, which left multi-user.target waiting forever and --
+# because of Before=bluetooth.service above -- kept Bluetooth from ever starting.
+Type=simple
+Restart=on-failure
+RestartSec=3
+ExecStart=/usr/local/bin/aic8800-bt-attach /dev/ttyS1
+
+[Install]
+WantedBy=multi-user.target

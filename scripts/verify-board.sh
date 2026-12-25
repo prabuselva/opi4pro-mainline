@@ -2,7 +2,10 @@
 set -euo pipefail
 
 # Post-boot full peripheral acceptance verifier for Orange Pi 4 Pro (Allwinner A733).
-# Run directly ON the board after booting a new kernel or Debian/Mesa upgrade.
+# Run directly ON the board after booting a new kernel or a Debian/Mesa upgrade.
+#
+# Hardware checks are distro-neutral; only the package-health check looks at the
+# distro (dpkg for Debian/Ubuntu, pacman for Arch Linux ARM).
 #
 # Optional env vars:
 #   RUN_NPU=1      Run /opt/vpm_run sample.txt benchmark if present (default: 1)
@@ -22,7 +25,19 @@ fail() { FAIL=$((FAIL + 1)); printf '[FAIL] %-24s %s\n' "$1" "$2"; }
 echo "================================================================"
 echo " Orange Pi 4 Pro Verification — $(date '+%Y-%m-%d %H:%M:%S')"
 echo " Kernel: $(uname -a)"
-[ -f /etc/debian_version ] && echo " Debian: $(cat /etc/debian_version)"
+# Distro identity, for the package-manager checks at the end. Sourcing
+# /etc/os-release is just variable assignments, and doing it in a subshell keeps
+# it from clobbering anything here.
+DISTRO="unknown"
+DISTRO_NAME=""
+if [ -r /etc/os-release ]; then
+    DISTRO=$(. /etc/os-release && echo "${ID:-unknown}")
+    DISTRO_NAME=$(. /etc/os-release && echo "${PRETTY_NAME:-${ID:-unknown}}")
+    echo " Distro: $DISTRO_NAME"
+elif [ -f /etc/debian_version ]; then
+    DISTRO="debian"
+    echo " Debian: $(cat /etc/debian_version)"
+fi
 echo "================================================================"
 
 # 1. Kernel dmesg health
@@ -92,7 +107,14 @@ fi
 if command -v hciconfig >/dev/null 2>&1 && hciconfig hci0 2>/dev/null | grep -q "UP RUNNING"; then
     ok "Bluetooth (hci0)" "UP RUNNING"
 elif [ -d /sys/class/bluetooth/hci0 ]; then
-    warn "Bluetooth (hci0)" "present but not UP RUNNING"
+    # hciattach succeeded, but the kernel only exposes hci0/address once the device
+    # is brought UP, which needs a BlueZ userspace (hciconfig/btmgmt). Distinguish a
+    # missing userspace from a controller that never attached.
+    if command -v hciconfig >/dev/null 2>&1; then
+        warn "Bluetooth (hci0)" "present but not UP RUNNING"
+    else
+        warn "Bluetooth (hci0)" "attached via hciattach; not raised - BlueZ (hciconfig) not installed"
+    fi
 else
     fail "Bluetooth (hci0)" "hci0 missing"
 fi
@@ -158,8 +180,15 @@ else
 fi
 
 # 12. USB, PCIe, RTC
-USB_BUSES="$(lsusb 2>/dev/null | awk '{print $2}' | sort -u | wc -l || echo 0)"
-[ "$USB_BUSES" -ge 4 ] && ok "USB 2/3" "${USB_BUSES} USB buses enumerated" || warn "USB 2/3" "only ${USB_BUSES} USB buses"
+# Count host controllers straight from sysfs. The previous `lsusb | awk | wc -l || echo 0`
+# was doubly wrong under `set -euo pipefail` on a distro without usbutils: wc emitted
+# "0", pipefail turned the missing command (127) into a failed pipeline so `echo 0` also
+# fired, and `[` then choked on the resulting two-line value.
+USB_BUSES=0
+for _hub in /sys/bus/usb/devices/usb*; do
+    [ -e "${_hub}" ] && USB_BUSES=$((USB_BUSES + 1))
+done
+[ "${USB_BUSES}" -ge 4 ] && ok "USB 2/3" "${USB_BUSES} USB host controllers enumerated" || warn "USB 2/3" "only ${USB_BUSES} USB host controllers"
 
 if command -v lspci >/dev/null 2>&1 && lspci 2>/dev/null | grep -qi "1f6d:abcd\|PCI bridge"; then
     ok "PCIe RC" "$(lspci | head -n 1)"
@@ -176,17 +205,42 @@ else
     warn "Policy Routing" "ip rule unsupported in current kernel"
 fi
 
-# 14. APT / dpkg health & /var/log zram1 space
-if [ -z "$(dpkg --audit 2>/dev/null)" ]; then
-    ok "dpkg health" "clean (0 audit issues)"
-else
-    fail "dpkg health" "dpkg --audit reported broken packages!"
-fi
+# 14. Package manager health (the only distro-specific check)
+case "$DISTRO" in
+debian | ubuntu)
+    if [ -z "$(dpkg --audit 2>/dev/null)" ]; then
+        ok "dpkg health" "clean (0 audit issues)"
+    else
+        fail "dpkg health" "dpkg --audit reported broken packages!"
+    fi
+    ;;
+arch | archarm)
+    # pacman -Dk is the real health check: unsatisfied or missing dependencies.
+    if DB_OUT="$(pacman -Dk 2>&1)"; then
+        ok "pacman db health" "$(printf '%s\n' "$DB_OUT" | tail -n1)"
+    else
+        fail "pacman db health" "$(printf '%s\n' "$DB_OUT" | head -n3 | tr '\n' ' ')"
+    fi
+    # -Qkk also flags the /etc edits an assembled image makes on purpose
+    # (pacman.conf IgnorePkg, disabled units, shadow), so altered files are a
+    # warning to read, not a failure. Needs root: mode 0640 files such as
+    # /etc/shadow otherwise report "failed to calculate SHA256 checksum".
+    ALTERED=$(pacman -Qkk 2>/dev/null | awk '/altered files$/ { s += $5 } END { print s + 0 }')
+    if [ "${ALTERED:-0}" -eq 0 ]; then
+        ok "pacman file check" "no altered files"
+    else
+        warn "pacman file check" "$ALTERED altered file(s) - expected for an image that edits /etc"
+    fi
+    ;;
+*)
+    warn "package health" "unknown distro '$DISTRO': skipped dpkg/pacman check"
+    ;;
+esac
 LOG_USE="$(df -P /var/log 2>/dev/null | awk 'NR==2 {gsub("%",""); print $5}')"
 if [ -n "$LOG_USE" ] && [ "$LOG_USE" -lt 80 ]; then
     ok "/var/log space" "${LOG_USE}% used"
 else
-    warn "/var/log space" "${LOG_USE:-?}% used (orangepi-ramlog 47 MiB limit)"
+    warn "/var/log space" "${LOG_USE:-?}% used (Debian images cap this at the 47 MiB orangepis-ramlog device)"
 fi
 
 echo "================================================================"

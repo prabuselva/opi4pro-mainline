@@ -6,7 +6,7 @@
 [![Board](https://img.shields.io/badge/Board-Orange%20Pi%204%20Pro%20(A733)-orange)](https://github.com/wzk4work/orangepi4pro-mainline)
 [![License](https://img.shields.io/badge/License-GPL--2.0--only-green)](LICENSE)
 
-Mainline-first **Linux 7.4** kernel bring-up kit for **Orange Pi 4 Pro** (**Allwinner A733 / `sun60iw2`**, 6× Cortex-A55 + 2× Cortex-A76, 8 GiB LPDDR5, eMMC, 26 MHz crystal, AXP8191 PMIC), matching vendor BSP `6.6.98` peripheral coverage with **zero kernel `WARNING`/`BUG`/`Oops`** from cold boot through NPU inference, audio playback/capture, and desktop session startup — now leveraging upstream Linux 7.4's **mainline `pinctrl-sun60i-a733`** and **mainline `sun6i-dma`** (`oot-dma` retired!).
+Mainline-first **Linux 7.4** kernel bring-up kit for **Orange Pi 4 Pro** (**Allwinner A733 / `sun60iw2`**, 6× Cortex-A55 + 2× Cortex-A76, **4 GiB** LPDDR5 (no on-board eMMC), 26 MHz crystal, AXP8191 PMIC), matching vendor BSP `6.6.98` peripheral coverage with **zero kernel `WARNING`/`BUG`/`Oops`** from cold boot through NPU inference, audio playback/capture, and desktop session startup — now leveraging upstream Linux 7.4's **mainline `pinctrl-sun60i-a733`** and **mainline `sun6i-dma`** (`oot-dma` retired!).
 
 > **Companion Kernel Repository**: [`wzk4work/linux-allwinner-a733`](https://github.com/wzk4work/linux-allwinner-a733) (branch `a733-7.4`, rebased cleanly onto upstream `v7.4` with zero diff in `drivers/pinctrl/` and `drivers/dma/`; `a733-7.3` remains archived for `7.3.x`).
 
@@ -47,7 +47,7 @@ orangepi4pro-mainline/
 | :--- | :--- | :---: | :--- |
 | **CPU / SMP / CPUFreq** | Mainline `cpufreq-dt` + `sun60iw2` CCU | Yes | 8 cores online; A55 up to `1794 MHz`, A76 up to `2002 MHz` |
 | **Pinctrl / GPIO / IRQ** | **Mainline `pinctrl-sun60i-a733` + `pinctrl-sun55i-a523-r`** (DT `allwinner,pinmux`) | Yes | 0 custom pinctrl drivers; all 165 pin groups & IRQ banks (`PB..PK`, `PL..PM`) verified |
-| **Memory / eMMC / TF Card / ZRAM** | Mainline `sunxi-mmc` + `zram` | Yes | 7.7 GiB usable RAM (256 MiB CMA), 468 GiB eMMC HS400, TF card (`sdc0`) hot-plug & SDXC cold boot verified |
+| **Memory / TF Card / NVMe / ZRAM** | Mainline `sunxi-mmc` + `zram` | Yes | `3.7 GiB` usable RAM (`MemTotal = 3941052 kB`, 256 MiB CMA) on the **4 GiB / no-eMMC** variant, `465.8 GiB` NVMe behind PCIe RC, TF card (`sdc0`) hot-plug & SDXC cold boot verified |
 | **Clocks / Power Domains / WDT** | `ccu-sun60iw2{,-r,-rtc}`, mainline `sun55i-pck-600` (11 PDs), `sunxi-wdt` | Yes | Upstream 7.4 `ccu_helper_wait_for_lock` atomic poll, 0 warnings, 16 s WDT |
 | **PMIC / Thermal / SID / RTC** | `axp8191` (39 rails), `sun8i-thermal` (5 zones), `sunxi-sid`, `rtc-hym8563` | Yes | Calibrated `cpub/cpul/gpu/npu/ddr` sensors; `/dev/rtc0` working |
 | **Gigabit Ethernet (`end0`)** | Mainline `dwmac-sun55i` (GMAC210 glue) + `motorcomm` YT8531 | Yes | `1000Mbps/Full` (`rgmii-rxid`, 125 MHz clk-out) |
